@@ -3,11 +3,36 @@
 from collections.abc import Iterator
 from typing import Protocol
 import json
+import math
 import re
 import httpx
 import config
 
 BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
+
+
+def quota_message(response: httpx.Response) -> str:
+    """Expose only structured quota hints, never raw provider messages."""
+    try:
+        details = response.json()["error"]["details"]
+        limits = [
+            v.get("quotaId", "").lower()
+            for d in details
+            for v in d.get("violations", [])
+        ]
+        if any("perday" in limit or "daily" in limit for limit in limits):
+            return "Daily quota exhausted. Check Google AI Studio before retrying."
+        delay = next((d["retryDelay"] for d in details if "retryDelay" in d), "")
+    except (ValueError, TypeError, KeyError, AttributeError, httpx.ResponseNotRead):
+        delay = ""
+        limits = []
+    delay = response.headers.get("Retry-After", delay)
+    if isinstance(delay, str) and re.fullmatch(r"[0-9]{1,7}(?:\.[0-9]+)?s?", delay):
+        seconds = math.ceil(float(delay.rstrip("s")))
+        return f"Rate limit reached. Wait at least {seconds} s before retrying."
+    if any("perminute" in limit for limit in limits):
+        return "Per-minute limit reached. Wait before retrying."
+    return "Quota limit reached. Check usage in Google AI Studio."
 
 
 class Encoder(Protocol):
@@ -79,6 +104,8 @@ class Gemini:
             json=body,
             timeout=60,
         ) as response:
+            if response.status_code == 429:
+                response.read()
             response.raise_for_status()
             fields = []
             emitted = False

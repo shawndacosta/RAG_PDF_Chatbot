@@ -32,7 +32,7 @@ Open http://localhost:8501, select text PDFs in Library and click **Index files*
 - [gemini-3.5-flash-lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite) is a stable lightweight model for short grounded answers. This choice has not been benchmarked against other generators.
 - Google lists standard text requests for both models on its [free tier](https://ai.google.dev/gemini-api/docs/pricing). Check [project quotas](https://ai.google.dev/gemini-api/docs/rate-limits), availability and billing before use. Paid projects may incur charges. Google may use free-tier data for product improvement. Avoid confidential documents.
 
-Indexing sends extracted text to Google. Asking sends the query for embedding, then the question and retrieved excerpts for generation. Optional follow-ups include excerpts of the last two exchanges in both requests. PDF bytes stay on the Streamlit host. Documents and vectors are held in session memory without a persistent index.
+Indexing sends extracted text to Google. Asking sends the query for embedding, then the question and retrieved excerpts for generation. Optional follow-ups add the latest eligible question to retrieval. Generation can see two recent exchanges without old citation IDs. Clarifications and abstentions are excluded. Fallback messages use a French/English language heuristic. PDF bytes stay on the Streamlit host. Documents and vectors are held in session memory without a persistent index.
 
 Optional .env overrides: GEMINI_EMBED_MODEL and GEMINI_CHAT_MODEL accept bare compatible model IDs. The encoder must support batchEmbedContents, 768 dimensions and the same input formatting. CHUNK_SIZE defaults to 1000 characters (300–1600), OVERLAP to 120 (0 to one third of size), TOP_K to 3 (1–6).
 
@@ -61,7 +61,7 @@ python -m pytest -q
 python benchmark.py
 ```
 
-51 offline tests passed locally. The [evaluation report](EVALUATION.md) separates simulated results from live validation.
+61 offline tests passed locally. The [evaluation report](EVALUATION.md) separates simulated results from live validation.
 
 **Optional real API test** after checking billing and setting the key:
 
@@ -73,4 +73,4 @@ This sends two synthetic passages and one question. Expect 420 euros and a citat
 
 ## Limits
 
-10 files per session, 10 MiB and 300 pages each, 1,500 passages total. Image-only PDFs need external OCR. Complex layouts can lose reading order. HTTP 429 indicates a quota or rate limit. Check your project before retrying. No automatic retries. A positive cosine score does not guarantee relevance. Verify all claims against the actual pages. This small-session app lacks public deployment controls such as authentication and resource isolation.
+10 files per session, 10 MiB and 300 pages each, 1,500 passages total. Image-only PDFs need external OCR. Complex layouts can lose reading order. HTTP 429 indicates a quota or rate limit. Folio reports daily or per-minute limits and retry delays when supplied. Check your project before retrying. No automatic retries. A positive cosine score does not guarantee relevance. Verify all claims against the actual pages. This small-session app lacks public deployment controls such as authentication and resource isolation.

@@ -241,3 +241,111 @@ def test_end_to_end(monkeypatch):
     assert calls[0][0].startswith("title: none | text: ") and calls[1][0].startswith(
         "task: question answering | query: "
     )
+
+
+@pytest.mark.parametrize("marker", ["UNKNOWN", "CLARIFY"])
+def test_failed_turn_not_reused(marker):
+    from rag import context
+
+    model = Mock()
+    model.stream.return_value = [marker]
+    q = "Quel montant en euros ?"
+    response = answer(q, [Passage("guide", 2, "Voluntary guidance")], model)
+    assert response.startswith(("Les passages", "Pouvez-vous"))
+    assert context("Et ensuite ?", [(q, response)]) == ("Et ensuite ?", "")
+
+
+def test_followup_context():
+    from rag import context
+
+    q = "Une fois ces deux profils établis, comment analyser leurs écarts ?"
+    previous = "Quelle différence entre Current Profile et Target Profile ?"
+    query, prompt = context(
+        q, [("old", "ignored"), (previous, "État actuel et cible [1]")]
+    )
+    assert query.startswith(q) and previous in query and "État" not in query
+    assert "État" in prompt and "[1]" not in prompt
+    later, history = context(
+        "Et après avoir préparé ce plan ?",
+        [
+            ("old", "ignored"),
+            (previous, "État actuel et cible [1]"),
+            (q, "Plan priorisé [2]"),
+        ],
+    )
+    assert (
+        q in later
+        and previous not in later
+        and previous in history
+        and "ignored" not in history
+    )
+
+
+@pytest.mark.parametrize(
+    "quota,delay,expected",
+    [
+        ("RequestsPerDay", "3s", "Daily"),
+        ("RequestsPerMinute", "1.2s", "2 s"),
+        ("RequestsPerMinute", "", "Per-minute"),
+        ("other", "private", "Quota limit"),
+    ],
+)
+def test_quota(quota, delay, expected):
+    from provider import quota_message
+
+    response = httpx.Response(
+        429,
+        json={
+            "error": {
+                "details": [{"violations": [{"quotaId": quota}]}, {"retryDelay": delay}]
+            }
+        },
+    )
+    message = quota_message(response)
+    assert expected in message and "private" not in message
+
+
+def test_retry_header():
+    from provider import quota_message
+
+    assert "20 s" in quota_message(
+        httpx.Response(429, headers={"Retry-After": "20"}, text="private")
+    )
+
+
+def test_profile_followup_prompt():
+    from rag import context
+
+    question = "Une fois ces deux profils établis, comment analyser leurs écarts et quel plan préparer ?"
+    query, recent = context(
+        question, [("Current Profile et Target Profile ?", "Actuel et cible [7]")]
+    )
+    assert query.startswith(question)
+    model = Mock()
+    model.stream.return_value = ["Analyser les écarts et prioriser le plan [1]."]
+    result = answer(
+        question,
+        [Passage("guide", 12, "Compare both states and prioritize an action plan.")],
+        model,
+        recent,
+    )
+    system, payload = model.stream.call_args.args
+    assert (
+        "follow-up" in system and "[7]" not in payload and "Actuel et cible" in payload
+    )
+    assert result.endswith("[1].")
+    assert "Réponds en français" in system
+
+
+def test_quota_stream_detail(monkeypatch):
+    from provider import quota_message
+
+    response = httpx.Response(
+        429,
+        request=httpx.Request("POST", "https://example.org"),
+        stream=httpx.ByteStream(b'{"error":{"details":[{"retryDelay":"12s"}]}}'),
+    )
+    monkeypatch.setattr(httpx, "stream", lambda *a, **kw: closing(response))
+    with pytest.raises(httpx.HTTPStatusError) as failure:
+        list(Gemini("mock").stream("", ""))
+    assert "12 s" in quota_message(failure.value.response)

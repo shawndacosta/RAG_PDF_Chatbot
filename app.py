@@ -5,8 +5,8 @@ import streamlit as st
 import config
 from index import Library
 from documents import Passage
-from provider import Gemini
-from rag import answer
+from provider import Gemini, quota_message
+from rag import answer, context
 
 st.set_page_config(page_title="Folio · PDF research", layout="centered")
 state = st.session_state
@@ -42,8 +42,10 @@ def report(error: Exception) -> None:
             403: "Model access denied.",
             404: "Check the configured model and endpoint.",
             422: "The provider rejected the request format.",
-            429: "Rate or quota limit reached. Check usage before retrying.",
+            503: "Gemini is temporarily unavailable. Please try again later.",
         }.get(status, "Provider request failed.")
+        if status == 429:
+            detail = quota_message(error.response)
         st.error(f"Gemini · {step} · HTTP {status} — {detail}")
         return
     st.error(
@@ -132,16 +134,12 @@ else:
             preview = st.empty()
             try:
                 start = perf_counter()
-                previous = (
-                    "\n".join(
-                        f"Q: {turn[0][:160]} A: {turn[1][:220]}"
-                        for turn in state.history[-2:]
-                    )
-                    if state.follow
-                    else ""
+                query, previous = context(
+                    q,
+                    [(t[0], t[1]) for t in state.history[-2:]] if state.follow else [],
                 )
                 with st.spinner("Searching and drafting…"):
-                    hits = library.search((previous + " " + q).strip(), k)
+                    hits = library.search(query, k)
                     result = answer(
                         q,
                         hits,

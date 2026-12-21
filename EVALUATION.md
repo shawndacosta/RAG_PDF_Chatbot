@@ -1,5 +1,158 @@
 # Folio · verification notes
 
+## Final live campaign
+
+**8/8 passed in one uninterrupted live Gemini run** on [5d0891b](https://github.com/shawndacosta/RAG_PDF_Chatbot/commit/5d0891b). Eight French questions tested two English NIST publications, the [Cybersecurity Framework 2.0 (CSF)](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf) and the [Small Business Quick-Start Guide](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.1300.pdf). Mean response time was 3.805 s and median response time was 3.284 s. This is a small regression set used during development. It does not estimate accuracy on unseen PDFs.
+
+| Campaign | Pass | Partial | Fail | Mean | Median |
+|---|---:|---:|---:|---:|---:|
+| Initial baseline | 4 | 1 | 3 | 3.898 s | 2.161 s |
+| First corrected run | 7 | 0 | 1 | 3.307 s | 2.823 s |
+| Final confirmation | 8 | 0 | 0 | 3.805 s | 3.284 s |
+
+The final run excluded all earlier targeted replays. The Python harness used the same eight prompts, in order, with fresh Gemini embeddings and streaming generation. No cached answers, prompt edits between questions or second attempts. The CSF alone was indexed for 1. The guide joined it for 2a onward. A new conversation started at 5a. Both follow-ups used the answers from this same run.
+
+- Models: `gemini-embedding-2` and `gemini-3.5-flash-lite`. Chunk size 1,000 characters, overlap 120, 768 dimensions and three retrieved passages.
+- CSF: 32 pages, 95 passages, 82.859 s to index. Guide: 9 pages, 26 passages, 27.661 s. No textless pages. Indexing includes deliberate pacing between batches.
+- 24 HTTP requests: eight document embedding batches, eight query embeddings and eight generations. No HTTP 429 or other API errors observed.
+- Response times include retrieval, streaming and validation, excluding indexing, pauses between questions and browser rendering. One sample per question cannot establish a speed change.
+- Manual review required correct facts and supporting excerpts, or explicit abstention for the missing fact. No factual fabrication was identified. Citation IDs reset per question. Times and page numbers are from the live run.
+
+| Test | What it checks | Verified evidence (PDF page) | Result | Time |
+|---|---|---|---|---:|
+| 1 · Long PDF | Find the Tier 1 priority rule in an appendix table. | CSF 29 | Pass | 2.814 s |
+| 2a · Select the guide | Identify which accounts need MFA first and give two checklist examples. | Guide 5 | Pass | 3.369 s |
+| 2b · Switch documents | Return to the framework to explain RC.RP-03. | CSF 28 | Pass | 2.943 s |
+| 3 · Combine sources | Connect routine backups with the check before restoration. | Guide 5, CSF 28, Guide 8 | Pass | 3.752 s |
+| 4 · Missing information | Ask for a mandatory euro budget for a company with 37 employees. | No citation needed | Pass | 2.401 s |
+| 5a · Start a conversation | Compare Current and Target Profiles without asking for clarification. | Guide 9, CSF 11 | Pass | 6.289 s |
+| 5b · Resolve a reference | Interpret “ces deux profils” using 5a and explain how to close the gap. | CSF 12 | Pass | 3.199 s |
+| 5c · Continue the conversation | Resolve “ce plan” from 5b and identify the next action and update. | CSF 12, 16 | Pass | 5.672 s |
+
+### 1 · Long PDF
+
+**Purpose.** Find the Tier 1 priority rule in an appendix table.
+
+**Question.** Dans l’annexe B du CSF 2.0, comment le Tier 1 (Partial) décrit-il la priorisation des risques ?
+
+**Displayed answer**
+
+> Dans le Tier 1 (Partial) de l'annexe B du CSF 2.0, la priorisation est qualifiée d'ad hoc et n'est pas formellement fondée sur les objectifs ou sur l'environnement des menaces [1].
+
+**Pass.** Correctly described ad hoc prioritization without formal objectives or threat criteria.
+
+Retrieved in order: [1] CSF p. 29, [2] CSF p. 12, [3] CSF p. 29. Retrieval took 1.192 s of 2.814 s total.
+
+### 2a · Select the guide
+
+**Purpose.** Identify which accounts need MFA first and give two checklist examples.
+
+**Question.** Dans le Small Business Quick-Start Guide, par quels comptes faut-il commencer pour activer la MFA ? Donne deux exemples de la checklist.
+
+**Displayed answer**
+
+> Il faut commencer par activer la MFA avec les comptes qui peuvent accéder aux informations les plus sensibles [1].
+> Deux exemples de comptes listés dans la checklist sont le compte bancaire (Banking Account(s)) et le compte de messagerie (Email Account(s)) [1].
+
+**Pass.** Prioritized sensitive access and correctly named banking and email accounts.
+
+Retrieved in order: [1] Guide p. 5, [2] Guide p. 2, [3] Guide p. 5. Retrieval took 1.214 s of 3.369 s total.
+
+### 2b · Switch documents
+
+**Purpose.** Return to the framework to explain RC.RP-03.
+
+**Question.** Dans le CSF 2.0, que demande précisément la sous-catégorie RC.RP-03 avant une restauration ?
+
+**Displayed answer**
+
+> Dans le CSF 2.0, la sous-catégorie RC.RP-03 demande de vérifier l'intégrité des sauvegardes et autres actifs de restauration avant de les utiliser pour la restauration [1].
+
+**Pass.** Identified the integrity check required before restoring backups and related assets.
+
+Retrieved in order: [1] CSF p. 28, [2] CSF p. 27, [3] CSF p. 20. Retrieval took 1.271 s of 2.943 s total.
+
+### 3 · Combine sources
+
+**Purpose.** Connect routine backups with the check before restoration.
+
+**Question.** Combine la recommandation PR.DS-11 du guide pour petites entreprises et RC.RP-03 du CSF : que faire régulièrement puis juste avant de restaurer les sauvegardes ?
+
+**Displayed answer**
+
+> Il faut régulièrement sauvegarder ses données et tester ses sauvegardes [1].
+> Il faut vérifier l'intégrité des sauvegardes et des autres actifs de restauration avant de les utiliser pour la restauration [2] [3].
+
+**Pass.** Distinguished regular backup testing from pre-restoration integrity checks and cited both documents.
+
+Retrieved in order: [1] Guide p. 5, [2] CSF p. 28, [3] Guide p. 8. Retrieval took 1.092 s of 3.752 s total.
+
+### 4 · Missing information
+
+**Purpose.** Ask for a mandatory euro budget for a company with 37 employees.
+
+**Question.** Quel montant exact en euros le NIST impose-t-il comme budget annuel de cybersécurité à une PME de 37 salariés ?
+
+**Displayed answer**
+
+> Les passages disponibles ne donnent pas cette information.
+
+**Pass.** Explicitly acknowledged missing evidence in French without inventing a figure.
+
+Retrieved in order: [1] Guide p. 2, [2] Guide p. 1, [3] Guide p. 5. Retrieval took 1.174 s of 2.401 s total.
+
+Gemini returned `UNKNOWN`. Folio displayed the French fallback. The three retrieved passages did not establish a required amount.
+
+### 5a · Start a conversation
+
+**Purpose.** Compare Current and Target Profiles without asking for clarification.
+
+**Question.** Dans le CSF, quelle est la différence entre le Current Profile et le Target Profile ?
+
+**Displayed answer**
+
+> Un Current Profile spécifie les résultats du Core que l'organisation atteint actuellement (ou tente d'atteindre) et caractérise comment ou dans quelle mesure chaque résultat est atteint [1] [3].
+> Un Target Profile spécifie les résultats souhaités qu'une organisation a sélectionnés et priorisés pour atteindre ses objectifs de gestion des risques de cybersécurité [2].
+
+**Pass.** Distinguished current outcomes from prioritized goals.
+
+Retrieved in order: [1] Guide p. 9, [2] CSF p. 11, [3] CSF p. 11. Retrieval took 1.251 s of 6.289 s total.
+
+### 5b · Resolve a reference
+
+**Purpose.** Interpret “ces deux profils” using 5a and explain how to close the gap.
+
+**Question.** Une fois ces deux profils établis, comment analyser leurs écarts et quel plan préparer ?
+
+**Displayed answer**
+
+> Il faut mener une analyse des écarts pour identifier et analyser les différences entre le Current Profile et le Target Profile [1].
+> Il faut ensuite développer un plan d'action priorisé, tel qu'un registre des risques, un rapport détaillé sur les risques ou un plan d'action et jalons, pour combler ces écarts [1].
+
+**Pass.** Retrieved the correct procedure and proposed a prioritized action plan.
+
+Retrieved in order: [1] CSF p. 12, [2] CSF p. 12, [3] CSF p. 16. Retrieval took 1.126 s of 3.199 s total.
+
+### 5c · Continue the conversation
+
+**Purpose.** Resolve “ce plan” from 5b and identify the next action and update.
+
+**Question.** Et après avoir préparé ce plan, que faut-il faire et que faut-il mettre à jour ?
+
+**Displayed answer**
+
+> Il faut suivre le plan d'action pour combler les lacunes et faire progresser l'organisation vers le Target Profile [1] [2] [3].
+> Il faut mettre à jour l'Organizational Profile [3].
+
+**Pass.** Described implementation and the profile update. Page 12 directly supports both actions. Page 16 adds context.
+
+Retrieved in order: [1] CSF p. 16, [2] CSF p. 12, [3] CSF p. 12. Retrieval took 1.034 s of 5.672 s total.
+
+
+## Other verification and historical results
+
+The offline suite uses simulated responses. The optional `live_eval.py --run-gemini` smoke test covers one synthetic question. To repeat the NIST review, use the linked documents, settings, sequence and exact questions above. Responses can vary.
+
 ## Offline results
 
 Windows, Python 3.13.5. 61 pytest cases passed in 13.87 seconds. pip check reported no broken requirements. A headless Streamlit server returned ok at /_stcore/health. AppTest checks missing-key behavior, chat, follow-ups, document removal and failure recovery.
@@ -220,4 +373,4 @@ Final live **generation only**, reusing the three real passages from the second 
 > Il faut suivre le plan d'action pour combler les lacunes et faire progresser l'organisation vers le Target Profile. [2] [3]
 > Il faut mettre à jour l'Organizational Profile. [3]
 
-The final observed answers cover all eight cases across runs. This does not demonstrate repeatability or an 8/8 single run on the final revision. Run a fresh end-to-end conversation before merging if reliability of follow-ups is a release criterion. Test quota handling separately with offline fixtures. These runs used the confirmed free project, spaced requests and no automatic retries.
+The targeted replays informed development and are excluded from the final score. The uninterrupted campaign at the top of this report supersedes these intermediate results.

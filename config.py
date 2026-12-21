@@ -1,0 +1,32 @@
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).with_name(".env"), interpolate=False)
+KEY = os.getenv("MISTRAL_API_KEY", "").strip()
+CHAT = os.getenv("CHAT_MODEL", "mistral-large-latest")
+EMBED = os.getenv("EMBED_MODEL", "mistral-embed")
+MAX_CHUNKS = 1500
+MAX_BYTES = 10 * 1024**2
+BATCH = 16
+
+
+class UserError(Exception):
+    """Safe message suitable for display."""
+
+
+def settings() -> tuple[int, int, int]:
+    try:
+        size, overlap, k = [
+            int(os.getenv(key, default))
+            for key, default in [
+                ("CHUNK_SIZE", "1000"),
+                ("OVERLAP", "120"),
+                ("TOP_K", "3"),
+            ]
+        ]
+        if 300 <= size <= 1600 and 0 <= overlap <= size // 3 and 1 <= k <= 6:
+            return size, overlap, k
+    except ValueError:
+        pass
+    raise UserError("Check CHUNK_SIZE, OVERLAP and TOP_K in .env.")

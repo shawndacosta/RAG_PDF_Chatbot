@@ -1,3 +1,14 @@
-.env
+.env*
+!.env.example
+.streamlit/secrets.toml
+*.pdf
+*.PDF
+uploads/
 chroma_db/
+*.sqlite*
+*.npy
+*.npz
+.venv/
 __pycache__/
+.pytest_cache/
+*.pyc

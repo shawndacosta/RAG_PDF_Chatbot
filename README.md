@@ -1,96 +1,101 @@
-# 📄 RAG PDF Chatbot
+# Folio | RAG PDF Chatbot
 
-## Project Overview
+Search several PDFs in a private Streamlit session and inspect page-level evidence. With a Mistral key, ask natural-language questions and receive streamed answers with numbered citations. Without a key, search by keyword and read matching passages locally.
 
-An AI-powered chatbot that allows users to upload any PDF and ask questions about its content in natural language.
+## Quick start
 
-The system uses **Retrieval-Augmented Generation (RAG)** — combining a vector database for document search with a large language model for answer generation.
-
-## 🚀 Run the Project
+Use Python 3.13 (tested on Windows with 3.13.5). From the repository root:
 
 ```bash
-git clone https://github.com/shawndacosta/RAG_PDF_Chatbot
-cd RAG_PDF_Chatbot
-pip install -r requirements.txt
+python -m venv .venv
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+# macOS/Linux instead: source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m streamlit run app.py
 ```
 
-Create a `.env` file at the root with your Mistral API key:
-```
-MISTRAL_API_KEY=your_api_key_here
+Open the sidebar, select PDFs, then click **Index files**. Expand Sources to verify each claim. New conversation retains the index. Adding or removing a document clears chat to prevent stale citations. Changing modes clears both. History retains 20 turns. The optional follow-up checkbox includes only the previous question in retrieval and generation.
+
+For remote answers, copy .env.example to .env, set MISTRAL_API_KEY and restart. Environment variables take precedence. A configured key enables remote mode by default. Switch it off before importing sensitive documents. Never commit secrets.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| EMBED_MODEL | mistral-embed | Embeddings for both passages and questions |
+| CHAT_MODEL | mistral-large-latest | Generation, capped at 600 output tokens |
+| CHUNK_SIZE | 1000 | Characters per passage, 300–1600 |
+| OVERLAP | 120 | Characters shared before trimming, 0 to one third of size |
+| TOP_K | 3 | Maximum distinct excerpts, 1–6 |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  A[Streamlit form] --> B[Session SHA-256 lookup]
+  B -->|new| C[pypdf page extraction]
+  C --> D[Boundary-aware splitting]
+  D -->|remote| E[Mistral batch embeddings]
+  E --> F[Session NumPy index]
+  Q[Question] --> G[Query embedding]
+  G --> F
+  F --> H[Cosine top k]
+  H --> I[Streamed chat and citation checks]
+  D -->|local| J[Keyword overlap]
+  Q --> J
+  J --> K[Page excerpts]
+  I --> K
 ```
 
-Then:
+- **app.py** owns UI state and timings. **config.py** validates retrieval settings and defines limits.
+- **documents.py** reads bytes in memory, rejects invalid or encrypted files and counts textless pages. Splitting stays within each page and prefers paragraphs, lines, sentences and words.
+- **index.py** publishes complete documents only. SHA-256 skips identical files even after renaming. Different contents under an existing name require a rename. Identical passages within an import share an embedding. Duplicate search results show only one occurrence.
+- **provider.py** separates Encoder and Generator protocols. HTTPX batches up to 16 inputs per [embedding request](https://docs.mistral.ai/api/endpoint/embeddings) and consumes [chat streams](https://docs.mistral.ai/inference/conversations/chat-completion). One query embedding and at most one chat request per turn. No automatic retries.
+- **rag.py** separates system instructions from untrusted JSON evidence. Empty retrieval, missing references and out-of-range citation IDs yield an insufficient-information message. Streamed text is provisional until validation. IDs validate provenance format only. Check excerpts for factual support.
+
+## Decisions and baseline audit
+
+At 94f80f1, app.py rewrote the PDF on each rerun, with cleanup only on success. rag.py appended to a shared persistent Chroma directory without stable IDs or session filtering. RetrievalQA requested sources and discarded them. No upload limits, recovery path, history, tests or CI. Four LangChain packages were pinned to early releases while Chroma, Streamlit and pypdf floated. No specific version conflict was established.
+
+For ten PDFs and 1,500 passages per session, exact cosine scoring avoids a shared database, approximate search tuning and persistent cleanup. Float32 storage costs 4 × dimensions × passages bytes plus text, temporary arrays and runtime overhead. Search is linear. Restore a tenant-scoped database if persistence or scale becomes necessary. Direct HTTP removes orchestration dependencies and exposes batching and streaming explicitly.
+
+Mistral preserves the existing multilingual workflow and avoids running a model server. Latency, prices, language quality and available context depend on the selected models and account. Character caps bound prompt growth but do not guarantee token limits. A local multilingual encoder and local generator could improve confidentiality at the cost of model downloads, hardware and deployment work. Local keyword mode requires neither model. Evaluate hybrid fusion for rare identifiers and reranking for ambiguous questions on a larger labeled corpus before adding latency.
+
+## Offline evaluation
+
 ```bash
-streamlit run app.py
+python -m pip install pytest==8.3.4
+python -m pytest -q
+python benchmark.py
 ```
 
-## 🛠️ Tech Stack
+18 tests passed locally in 4.08 s, including Streamlit AppTest and simulated HTTP responses. GitHub Actions runs the suite on Python 3.13. Direct dependencies are pinned, transitive versions may vary.
 
-- **LLM** — Mistral AI
-- **RAG Framework** — LangChain
-- **Vector Database** — ChromaDB
-- **PDF Parsing** — PyPDF
-- **Interface** — Streamlit
+Windows, Python 3.13.5, 100 repetitions per operation, median milliseconds. Two tiny generated PDFs, four pages total. Timings are independent and exclude UI, network and model inference.
 
-## 📑 Table of Contents
+| Local operation | ms |
+|---|---:|
+| Extract and split both files | 1.409 |
+| Build fresh keyword library including extraction | 1.342 |
+| Resubmit both files to existing library | 0.0031 |
+| Search Atlas budget, k=3 | 0.0198 |
 
-1. [I. How it works 🔍](#i-how-it-works-)
-2. [II. Architecture 🏗️](#ii-architecture-%EF%B8%8F)
-3. [III. Interface 🖥️](#iii-interface-%EF%B8%8F)
-4. [IV. Conclusion ✔️](#iv-conclusion-%EF%B8%8F)
+Keyword retrieval found the expected page and answer string for 4/4 literal questions at k=1, 3 and 4. This easy set cannot establish semantic quality. Kept k=3 for multi-passage questions with a default ceiling of 3,000 excerpt characters. On a repeated 10,000-character fixture using the new splitter:
 
-# I. How it Works 🔍
+| Size / overlap | Passages | Total trimmed characters |
+|---|---:|---:|
+| 600 / 120 | 21 | 12,359 |
+| 1000 / 200 | 13 | 12,387 |
+| 1000 / 120 | 12 | 11,297 |
+| 1400 / 120 | 8 | 10,825 |
 
-The RAG pipeline follows these steps:
+The default keeps the original passage size while reducing repeated text. Larger passages consume more context per hit. These are configuration comparisons only. The original import failed locally because langchain_community was absent. No live API, original end-to-end timing, generation quality, memory peak or cost comparison was measured.
 
-1. **PDF Loading** — the PDF is loaded and text is extracted page by page
-2. **Chunking** — the text is split into chunks of 1000 characters with 200 character overlap
-3. **Embedding** — each chunk is converted into a numerical vector by Mistral
-4. **Storage** — vectors are stored in ChromaDB
-5. **Question** — the user's question is converted into a vector by Mistral
-6. **Retrieval** — ChromaDB finds the 3 most relevant chunks
-7. **Generation** — Mistral generates an answer based on the question and the retrieved chunks
+For an authorized comparison, use isolated environments at 94f80f1 and this branch, the same single synthetic PDF, model IDs and questions. Start each trial with an empty index. Record initial import, repeated interactions, API calls, tokens, retrieval and generation times separately. Compare median and p95 across repeated trials and manually grade expected facts, citation support and refusal on missing facts. Include paraphrases, multilingual queries and adversarial passages.
 
-# II. Architecture 🏗️
+## Privacy and limits
 
-```
-PDF uploaded
-    ↓
-Text extraction (PyPDF)
-    ↓
-Chunking (LangChain)
-    ↓
-Embedding (Mistral API)
-    ↓
-Storage (ChromaDB)
-    ↓
-User question
-    ↓
-Question embedding (Mistral API)
-    ↓
-Similarity search (ChromaDB) → 3 most relevant chunks
-    ↓
-Answer generation (Mistral API)
-    ↓
-Display (Streamlit)
-```
+Local means the Streamlit host. Remote mode sends extracted text for embedding and queries, optional prior question and selected excerpts to Mistral. Provider charges and retention policies may apply. Clearing the library drops application references and cannot retract provider requests. No application-managed temporary PDF or persistent vector store. Existing legacy chroma_db directories are ignored and left untouched.
 
-# III. Interface 🖥️
+10 MiB and 300 pages per file. Strict parsing can reject recoverable PDFs. Textless pages may be scans or blank. Run OCR externally before uploading. Tables and reading order may degrade. Positive cosine scores can still be irrelevant. Prompt injection and hallucinations remain possible. Local search uses word overlap with a small English/French stop list.
 
-The Streamlit interface allows users to:
-
-- Upload any PDF file
-- Ask questions in any language
-- Receive answers grounded in the document content
-
-# IV. Conclusion ✔️
-
-This project demonstrates a complete **RAG pipeline** using state-of-the-art tools. The chatbot can answer questions about any PDF document in any language, making it applicable to a wide range of use cases : legal documents, financial reports, medical records, technical documentation, and more.
-
-## Possible Improvements
-
-- Support for multiple PDFs simultaneously
-- Display of source chunks used to generate the answer
-- Conversation history (multi-turn chat)
-- Docker containerization
-- Cloud deployment (AWS, Azure)
+Designed for trusted small-scale use. Upload limits cannot bound decompression or parser resource use. Before public deployment isolate parsing with CPU and memory limits, add authentication, request quotas and monitoring, review dependencies and verify provider access. Session state is volatile. Reloading may require a new import.

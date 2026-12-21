@@ -17,6 +17,7 @@ def pdf(*pages: str, password: str = "") -> bytes:
             {
                 NameObject("/Type"): NameObject("/Font"),
                 NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/Encoding"): NameObject("/WinAnsiEncoding"),
                 NameObject("/BaseFont"): NameObject("/Helvetica"),
             }
         )
@@ -24,7 +25,8 @@ def pdf(*pages: str, password: str = "") -> bytes:
             {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
         )
         stream = DecodedStreamObject()
-        stream.set_data(f"BT /F1 12 Tf 32 700 Td ({text}) Tj ET".encode())
+        text = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        stream.set_data(f"BT /F1 12 Tf 32 700 Td ({text}) Tj ET".encode("cp1252"))
         page[NameObject("/Contents")] = writer._add_object(stream)
     if password:
         writer.encrypt(password)

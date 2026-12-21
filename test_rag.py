@@ -68,7 +68,11 @@ def test_abstain():
     model.stream.assert_not_called()
     for output in ("UNKNOWN", "invented", "invented [9]"):
         model.stream.return_value = [output]
-        assert answer("rainfall", build().search("Atlas", 1), model) == UNKNOWN
+        if output == "UNKNOWN":
+            assert answer("rainfall", build().search("Atlas", 1), model) == UNKNOWN
+        else:
+            with pytest.raises(config.UserError):
+                answer("rainfall", build().search("Atlas", 1), model)
 
 
 def test_stream(monkeypatch):
@@ -77,7 +81,7 @@ def test_stream(monkeypatch):
         return httpx.Response(
             200,
             request=httpx.Request("POST", "https://example.org"),
-            text='data: {"choices":[{"delta":{"content":"420 [1]"}}]}\n\ndata: [DONE]\n\n',
+            text='data: {"choices":[{"delta":{"content":"420 [1]"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
         )
 
     from contextlib import closing

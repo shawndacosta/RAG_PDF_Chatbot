@@ -1,4 +1,5 @@
 import logging
+import httpx
 from time import perf_counter
 import streamlit as st
 import config
@@ -23,6 +24,21 @@ def reset() -> None:
 
 def report(error: Exception) -> None:
     logging.warning("Operation failed (%s)", type(error).__name__)
+    if isinstance(error, httpx.TimeoutException):
+        st.error("Request timed out. Please retry.")
+        return
+    if isinstance(error, httpx.HTTPStatusError):
+        st.error(
+            {
+                401: "Check the Mistral key.",
+                403: "Model access denied.",
+                429: "Rate or quota limit reached. Check usage before retrying.",
+            }.get(
+                error.response.status_code,
+                "Provider request failed. Check model availability.",
+            )
+        )
+        return
     st.error(
         str(error)
         if isinstance(error, config.UserError)
@@ -32,26 +48,30 @@ def report(error: Exception) -> None:
 
 def display(result: str, hits: list[Passage], elapsed: float) -> None:
     st.text(result)
+    st.caption(f"Total response time · {elapsed:.2f} s")
     if hits:
         with st.expander(f"Sources · {len(hits)}", expanded=not remote):
             for i, c in enumerate(hits, 1):
                 st.text(f"[{i}]  {c.name}  ·  p. {c.page}")
-                st.caption("Excerpt")
+                st.caption(
+                    "Cited in answer"
+                    if remote and f"[{i}]" in result
+                    else "Retrieved passage"
+                )
                 st.text(c.text)
-    st.caption(f"{elapsed:.2f} s")
 
 
 with st.sidebar:
     st.header("Library")
     remote = st.toggle("Mistral AI", value=bool(config.KEY), disabled=not config.KEY)
     st.caption(
-        "Mistral receives extracted text, queries and selected passages. API charges may apply."
+        "Index files sends extracted text to Mistral. Questions send queries, excerpts and any enabled recent context. API charges may apply."
         if remote
         else "Local keyword search only. Configure MISTRAL_API_KEY for answers."
     )
     model = Mistral(config.KEY) if remote else None
-    if state.get("mode") != (remote, size, overlap):
-        state.mode = (remote, size, overlap)
+    if state.get("mode") != (remote, size, overlap, config.EMBED):
+        state.mode = (remote, size, overlap, config.EMBED)
         state.library = Library(model, size, overlap)
         reset()
     library = state.library
@@ -61,6 +81,8 @@ with st.sidebar:
             "PDFs · 10 MiB each", type="pdf", accept_multiple_files=True
         )
         submit = st.form_submit_button("Index files", type="primary")
+    if submit and not files:
+        st.info("Select at least one PDF first.")
     if submit:
         for file in files:
             try:
@@ -102,7 +124,7 @@ else:
         with st.chat_message("assistant"):
             display(result, hits, elapsed)
     if remote:
-        st.checkbox("Include previous question for follow-ups", key="follow")
+        st.checkbox("Use last two exchanges for follow-ups", key="follow")
     if q := st.chat_input(
         "Ask about your documents" if remote else "Search for keywords", max_chars=800
     ):
@@ -113,13 +135,26 @@ else:
             try:
                 start = perf_counter()
                 previous = (
-                    state.history[-1][0] if state.follow and state.history else ""
+                    "\n".join(
+                        f"Q: {turn[0][:160]} A: {turn[1][:220]}"
+                        for turn in state.history[-2:]
+                    )
+                    if state.follow
+                    else ""
                 )
                 with st.spinner(
                     "Searching…" if not remote else "Searching and drafting…"
                 ):
                     hits = library.search((previous + " " + q).strip(), k)
-                    result = answer(q, hits, model, previous, preview.text)
+                    result = answer(
+                        q,
+                        hits,
+                        model,
+                        previous,
+                        lambda draft: preview.text(
+                            "Unverified draft · checking citations…\n" + draft
+                        ),
+                    )
                 preview.empty()
                 elapsed = perf_counter() - start
                 display(result, hits, elapsed)

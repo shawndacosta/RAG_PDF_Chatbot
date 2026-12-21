@@ -3,9 +3,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).with_name(".env"), interpolate=False)
-KEY = os.getenv("MISTRAL_API_KEY", "").strip()
-CHAT = os.getenv("CHAT_MODEL", "mistral-large-latest")
-EMBED = os.getenv("EMBED_MODEL", "mistral-embed")
+KEY = os.getenv("GEMINI_API_KEY", "").strip()
+CHAT = os.getenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
+EMBED = os.getenv("GEMINI_EMBED_MODEL", "gemini-embedding-2")
 MAX_CHUNKS = 1500
 MAX_BYTES = 10 * 1024**2
 BATCH = 16

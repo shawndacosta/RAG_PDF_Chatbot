@@ -5,13 +5,14 @@ import streamlit as st
 import config
 from index import Library
 from documents import Passage
-from provider import Mistral
+from provider import Gemini
 from rag import answer
 
 st.set_page_config(page_title="Folio · PDF research", layout="centered")
 state = st.session_state
 try:
     size, overlap, k = config.settings()
+    model = Gemini(config.KEY)
 except config.UserError as error:
     st.error(str(error))
     st.stop()
@@ -28,16 +29,22 @@ def report(error: Exception) -> None:
         st.error("Request timed out. Please retry.")
         return
     if isinstance(error, httpx.HTTPStatusError):
-        st.error(
-            {
-                401: "Check the Mistral key.",
-                403: "Model access denied.",
-                429: "Rate or quota limit reached. Check usage before retrying.",
-            }.get(
-                error.response.status_code,
-                "Provider request failed. Check model availability.",
-            )
+        status = error.response.status_code
+        step = (
+            "embeddings"
+            if error.request.url.path.endswith(":batchEmbedContents")
+            else "chat"
         )
+        detail = {
+            400: "Check GEMINI_API_KEY and the model settings.",
+            401: "Check the Gemini key.",
+            402: "Billing or subscription access required. Check the workspace linked to your API key.",
+            403: "Model access denied.",
+            404: "Check the configured model and endpoint.",
+            422: "The provider rejected the request format.",
+            429: "Rate or quota limit reached. Check usage before retrying.",
+        }.get(status, "Provider request failed.")
+        st.error(f"Gemini · {step} · HTTP {status} — {detail}")
         return
     st.error(
         str(error)
@@ -50,32 +57,26 @@ def display(result: str, hits: list[Passage], elapsed: float) -> None:
     st.text(result)
     st.caption(f"Total response time · {elapsed:.2f} s")
     if hits:
-        with st.expander(f"Sources · {len(hits)}", expanded=not remote):
+        with st.expander(f"Sources · {len(hits)}"):
             for i, c in enumerate(hits, 1):
                 st.text(f"[{i}]  {c.name}  ·  p. {c.page}")
                 st.caption(
-                    "Cited in answer"
-                    if remote and f"[{i}]" in result
-                    else "Retrieved passage"
+                    "Cited in answer" if f"[{i}]" in result else "Retrieved passage"
                 )
                 st.text(c.text)
 
 
 with st.sidebar:
     st.header("Library")
-    remote = st.toggle("Mistral AI", value=bool(config.KEY), disabled=not config.KEY)
-    st.caption(
-        "Index files sends extracted text to Mistral. Questions send queries, excerpts and any enabled recent context. API charges may apply."
-        if remote
-        else "Local keyword search only. Configure MISTRAL_API_KEY for answers."
+    st.info(
+        "Indexing sends extracted text to Google Gemini. Questions send excerpts and optional recent exchanges. Free-tier data may be used for product improvement. Check quotas before uploading."
     )
-    model = Mistral(config.KEY) if remote else None
-    if state.get("mode") != (remote, size, overlap, config.EMBED):
-        state.mode = (remote, size, overlap, config.EMBED)
+    signature = (size, overlap, config.EMBED)
+    if state.get("signature") != signature:
+        state.signature = signature
         state.library = Library(model, size, overlap)
         reset()
     library = state.library
-    st.caption("Switching modes clears the library.")
     with st.form("import", clear_on_submit=True):
         files = st.file_uploader(
             "PDFs · 10 MiB each", type="pdf", accept_multiple_files=True
@@ -113,7 +114,7 @@ with st.sidebar:
         reset()
         st.rerun()
 st.title("Folio")
-st.caption("PDF research  /  " + ("Grounded answers" if remote else "Local search"))
+st.caption("PDF research · Google Gemini")
 if not library.docs:
     st.info("Open Library in the sidebar, select PDFs and click Index files.")
 else:
@@ -123,11 +124,8 @@ else:
             st.text(question)
         with st.chat_message("assistant"):
             display(result, hits, elapsed)
-    if remote:
-        st.checkbox("Use last two exchanges for follow-ups", key="follow")
-    if q := st.chat_input(
-        "Ask about your documents" if remote else "Search for keywords", max_chars=800
-    ):
+    st.checkbox("Use last two exchanges for follow-ups", key="follow")
+    if q := st.chat_input("Ask about your documents", max_chars=800):
         with st.chat_message("user"):
             st.text(q)
         with st.chat_message("assistant"):
@@ -142,9 +140,7 @@ else:
                     if state.follow
                     else ""
                 )
-                with st.spinner(
-                    "Searching…" if not remote else "Searching and drafting…"
-                ):
+                with st.spinner("Searching and drafting…"):
                     hits = library.search((previous + " " + q).strip(), k)
                     result = answer(
                         q,

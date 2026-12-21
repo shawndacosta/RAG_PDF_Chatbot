@@ -1,41 +1,32 @@
-"""Explicit opt-in only. Sends synthetic data to Mistral and may incur costs."""
+"""Explicit opt-in Gemini end-to-end smoke test using only a synthetic PDF."""
 
 import argparse
-from time import perf_counter
 import config
-from benchmark import pdf
-from evaluate import CORPUS, CASES, NEGATIVE
+from benchmark import FILES
+from provider import Gemini
 from index import Library
-from provider import Mistral
 from rag import answer
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--allow-paid-mistral", action="store_true")
-    args = parser.parse_args()
-    if not args.allow_paid_mistral or not config.KEY:
-        parser.error("Requires --allow-paid-mistral and MISTRAL_API_KEY")
-    provider = Mistral(config.KEY)
+    parser.add_argument(
+        "--run-gemini",
+        action="store_true",
+        help="Send synthetic text to Google. Check your project's billing and quota first.",
+    )
+    if not parser.parse_args().run_gemini or not config.KEY:
+        parser.error("Requires --run-gemini and GEMINI_API_KEY")
+    provider = Gemini(config.KEY)
     library = Library(provider, 1000, 120)
-    start = perf_counter()
-    for name, pages in CORPUS.items():
-        library.add(name, pdf(*pages))
-    print("Index seconds", perf_counter() - start)
-    for question, gold in CASES + [(q, set()) for q in NEGATIVE]:
-        start = perf_counter()
-        hits = library.search(question, 3)
-        retrieved = perf_counter()
-        result = answer(question, hits, provider)
-        print(
-            question,
-            "retrieval s",
-            retrieved - start,
-            "generation s",
-            perf_counter() - retrieved,
-        )
-        print("expected", gold, "retrieved", [(c.name, c.page) for c in hits])
-        print(result)
+    library.add("atlas.pdf", FILES["atlas.pdf"])
+    question = "What is the Atlas budget in euros? Use digits."
+    hits = library.search(question, 1)
+    result = answer(question, hits, provider)
+    print(result)
+    if not hits or hits[0].page != 2 or "420" not in result or "[1]" not in result:
+        raise SystemExit("Failed: expected 420 and a citation to page 2.")
+    print("PASS: Atlas budget retrieved and cited on page 2.")
 
 
 if __name__ == "__main__":

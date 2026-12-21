@@ -35,14 +35,12 @@ def supported(result: str, hits: list[Passage]) -> bool:
 def answer(
     question: str,
     hits: list[Passage],
-    model: Generator | None,
+    model: Generator,
     previous: str = "",
     update: Callable[[str], None] | None = None,
 ) -> str:
     if not hits:
         return UNKNOWN
-    if not model:
-        return "Matching excerpts · local search"
     payload = json.dumps(
         {
             "question": question,

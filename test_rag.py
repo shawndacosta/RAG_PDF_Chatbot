@@ -6,7 +6,7 @@ from benchmark import pdf, build, CASES, FILES
 from documents import split, extract
 from index import Library
 from rag import UNKNOWN, answer
-from provider import Mistral
+from provider import Gemini
 
 
 @pytest.mark.parametrize(
@@ -75,60 +75,40 @@ def test_abstain():
                 answer("rainfall", build().search("Atlas", 1), model)
 
 
-def test_stream(monkeypatch):
-    def stream(*args, **kwargs):
-        assert "untrusted" in kwargs["json"]["messages"][0]["content"]
-        return httpx.Response(
-            200,
-            request=httpx.Request("POST", "https://example.org"),
-            text='data: {"choices":[{"delta":{"content":"420 [1]"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
-        )
-
-    from contextlib import closing
-
-    monkeypatch.setattr(httpx, "stream", lambda *a, **kw: closing(stream(*a, **kw)))
-    assert (
-        answer("budget", build().search("Atlas budget", 1), Mistral("mock"))
-        == "420 [1]"
-    )
-
-
-def test_batches(monkeypatch):
-    def post(self, url, json):
-        return httpx.Response(
-            200,
-            request=httpx.Request("POST", url),
-            json={
-                "data": [
-                    {"index": i, "embedding": [i]}
-                    for i in reversed(range(len(json["input"])))
-                ]
-            },
-        )
-
-    monkeypatch.setattr(httpx.Client, "post", post)
-    assert Mistral("mock").embed(["x"] * 17) == [[i] for i in range(16)] + [[0]]
-
-
-def test_ui(monkeypatch):
+def test_missing_key(monkeypatch):
     from streamlit.testing.v1 import AppTest
 
     monkeypatch.setattr(config, "KEY", "")
     app = AppTest.from_file("app.py").run()
-    assert not app.exception
-    app.session_state.library = build()
-    app.run().chat_input[0].set_value("Atlas budget").run()
-    assert not app.exception and len(app.session_state.history) == 1
-    app.button[0].click().run()
-    assert not app.session_state.history
+    assert not app.exception and "GEMINI_API_KEY" in app.error[0].value
+    assert not app.chat_input and not app.get("file_uploader")
+
+
+def test_batches(monkeypatch):
+    sizes = []
+
+    def post(self, url, json):
+        assert url.endswith(":batchEmbedContents")
+        sizes.append(len(json["requests"]))
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={"embeddings": [{"values": [1] * 768} for _ in json["requests"]]},
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", post)
+    assert len(Gemini("mock").embed(["x"] * 17)) == 17
+    assert sizes == [16, 1]
 
 
 def test_remote_ui(monkeypatch):
     from streamlit.testing.v1 import AppTest
 
     monkeypatch.setattr(config, "KEY", "mock")
-    monkeypatch.setattr(Mistral, "embed", lambda self, texts: [[1, 0] for _ in texts])
-    monkeypatch.setattr(Mistral, "stream", lambda *args: iter(["June", " [1]"]))
+    monkeypatch.setattr(
+        Gemini, "embed", lambda self, texts, **kwargs: [[1, 0] for _ in texts]
+    )
+    monkeypatch.setattr(Gemini, "stream", lambda *args: iter(["June", " [1]"]))
     app = AppTest.from_file("app.py").run()
     app.session_state.library.add("atlas.pdf", FILES["atlas.pdf"])
     app.run().chat_input[0].set_value("launch").run()

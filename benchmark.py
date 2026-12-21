@@ -47,42 +47,55 @@ CASES = [
 ]
 
 
+class Synthetic:
+    """Fixed test vectors for the four fixtures. No semantic model."""
+
+    def embed(self, texts, *, query=False):
+        mapping = {q: i for i, (q, *_) in enumerate(CASES)}
+        mapping.update(
+            {
+                "Atlas launch: June.": 3,
+                "Atlas budget: 420 euros.": 0,
+                "Orion launch: March.": 2,
+                "Orion lead: Ada.": 1,
+                "Atlas": 0,
+                "budget": 0,
+            }
+        )
+        return [[float(i == mapping.get(t, 4)) for i in range(5)] for t in texts]
+
+
 def build() -> Library:
-    lib = Library(None, 1000, 120)
+    lib = Library(Synthetic(), 1000, 120)
     for name, data in FILES.items():
         lib.add(name, data)
     return lib
 
 
-def measure(fn, repeats: int = 100) -> float:
-    times = []
-    for _ in range(repeats):
-        start = perf_counter()
-        fn()
-        times.append((perf_counter() - start) * 1000)
-    return median(times)
-
-
 if __name__ == "__main__":
-    lib = build()
-    print(
-        "extract+split ms",
-        measure(lambda: [extract(n, d, 1000, 120) for n, d in FILES.items()]),
-    )
-    print("fresh ms", measure(build))
-    print("duplicate ms", measure(lambda: [lib.add(n, d) for n, d in FILES.items()]))
-    print("search ms", measure(lambda: lib.search("Atlas budget", 3)))
-    for k in (1, 3, 4):
+    import numpy as np
+
+    class RandomVectors:
+        def embed(self, texts, *, query=False):
+            return np.random.default_rng(42).standard_normal(
+                (len(texts), 768), dtype=np.float32
+            )
+
+    for n in (30, 300, 1500):
+        lib = Library(RandomVectors(), 1000, 120)
+        files = [
+            pdf(*(f"Record {i} page {j}" for j in range(min(n, 300))))
+            for i in range((n + 299) // 300)
+        ]
+        start = perf_counter()
+        for i, data in enumerate(files):
+            lib.add(f"{i}.pdf", data)
+        elapsed = perf_counter() - start
+        times = []
+        for _ in range(100):
+            start = perf_counter()
+            lib.search("Record", 3)
+            times.append((perf_counter() - start) * 1000)
         print(
-            k,
-            sum(
-                any(
-                    (c.name, c.page) == (n, p) and a in c.text for c in lib.search(q, k)
-                )
-                for q, n, p, a in CASES
-            ),
-            "/4",
+            f"{n} passages | build {elapsed:.3f}s | retrieval median {median(times):.3f}ms p95 {sorted(times)[94]:.3f}ms"
         )
-    for size, overlap in [(600, 120), (1000, 200), (1000, 120), (1400, 120)]:
-        chunks = list(split("Atlas has a June launch. " * 400, size, overlap))
-        print(size, overlap, len(chunks), sum(map(len, chunks)))

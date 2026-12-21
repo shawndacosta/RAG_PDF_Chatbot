@@ -3,14 +3,13 @@ from unittest.mock import Mock
 import httpx
 import pytest
 import config
-from benchmark import pdf, build
+from benchmark import pdf, build, Synthetic
 from documents import extract, Passage
 from index import Library
-from provider import Mistral
+from provider import Gemini
 from rag import answer, supported
 
-STOP = 'data: {"choices":[{"delta":{"content":"June [1]"},"finish_reason":"stop"}]}\n\n'
-DONE = "data: [DONE]\n\n"
+STOP = 'data: {"candidates":[{"content":{"parts":[{"text":"June [1]"}]},"finishReason":"STOP"}]}\n\n'
 
 
 def fake(monkeypatch, body, status=200):
@@ -23,49 +22,44 @@ def fake(monkeypatch, body, status=200):
 @pytest.mark.parametrize(
     "body",
     [
-        STOP,
-        DONE,
-        STOP.replace('"stop"', "null") + DONE,
-        STOP.replace("stop", "length") + DONE,
-        STOP.replace("stop", "error") + DONE,
+        "",
+        STOP.replace('"STOP"', "null"),
+        STOP.replace("STOP", "MAX_TOKENS"),
+        STOP.replace("STOP", "SAFETY"),
         "data: {bad}\n\n",
         'data: {"error":"bad"}\n\n',
-        STOP.replace('"June [1]"', "[]") + DONE,
-        STOP.replace("June [1]", "") + DONE,
+        STOP.replace('"June [1]"', "[]"),
+        STOP.replace("June [1]", ""),
+        'data: {"promptFeedback":{"blockReason":"SAFETY"}}\n\n',
     ],
 )
 def test_bad_stream(monkeypatch, body):
     fake(monkeypatch, body)
     with pytest.raises((ValueError, config.UserError)):
-        list(Mistral("mock").stream("", ""))
+        list(Gemini("mock").stream("", ""))
 
 
 def test_sse(monkeypatch):
     fake(
         monkeypatch,
         ": ping\n\n"
-        + STOP.replace('{"delta"', '{\ndata: "delta"')
-        + 'data: {"choices":[],"usage":{"total_tokens":12}}\n\n'
-        + DONE,
+        + STOP.replace('{"content"', '{\ndata: "content"').replace(
+            '[{"text"', '[{"thought":true,"text":"hidden"},{"text"'
+        ),
     )
-    assert list(Mistral("mock").stream("", "")) == ["June [1]"]
+    assert list(Gemini("mock").stream("", "")) == ["June [1]"]
 
 
-@pytest.mark.parametrize("status", [401, 403, 429, 500, 503])
+@pytest.mark.parametrize("status", [400, 401, 403, 429, 500, 503])
 def test_http(monkeypatch, status):
     fake(monkeypatch, "private", status)
     with pytest.raises(httpx.HTTPStatusError):
-        list(Mistral("mock").stream("", ""))
+        list(Gemini("mock").stream("", ""))
 
 
 @pytest.mark.parametrize(
     "data",
-    [
-        [],
-        [{"index": 1, "embedding": [1]}],
-        [{"index": 0, "embedding": ["1"]}],
-        [{"index": 0, "embedding": [False]}],
-    ],
+    [[], [{"values": [1]}], [{"values": ["1"] * 768}], [{"values": [False] * 768}]],
 )
 def test_embedding_response(monkeypatch, data):
     monkeypatch.setattr(
@@ -74,11 +68,11 @@ def test_embedding_response(monkeypatch, data):
         lambda *a, **kw: httpx.Response(
             200,
             request=httpx.Request("POST", "https://example.org"),
-            json={"data": data},
+            json={"embeddings": data},
         ),
     )
     with pytest.raises(ValueError):
-        Mistral("mock").embed(["x"])
+        Gemini("mock").embed(["x"])
 
 
 @pytest.mark.parametrize(
@@ -134,7 +128,7 @@ def test_multilingual():
 
 
 def test_limits():
-    lib = Library(None, 1000, 120)
+    lib = Library(Synthetic(), 1000, 120)
     for i in range(10):
         lib.add(f"{i}.pdf", pdf(str(i)))
     with pytest.raises(config.UserError):
@@ -146,13 +140,15 @@ def test_history_on_failure(monkeypatch):
     from streamlit.testing.v1 import AppTest
 
     monkeypatch.setattr(config, "KEY", "mock")
-    monkeypatch.setattr(Mistral, "embed", lambda self, texts: [[1, 0] for _ in texts])
+    monkeypatch.setattr(
+        Gemini, "embed", lambda self, texts, **kwargs: [[1, 0] for _ in texts]
+    )
 
     def fail(*args):
         yield "secret draft"
         raise httpx.ReadTimeout("private")
 
-    monkeypatch.setattr(Mistral, "stream", fail)
+    monkeypatch.setattr(Gemini, "stream", fail)
     app = AppTest.from_file("app.py").run()
     app.session_state.library.add("test.pdf", pdf("hello"))
     app.run().chat_input[0].set_value("test").run()
@@ -189,7 +185,59 @@ def test_live_requires_opt_in(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["live_eval.py"])
     monkeypatch.setattr(config, "KEY", "mock")
     monkeypatch.setattr(
-        Mistral, "embed", lambda *a: pytest.fail("Unexpected network request")
+        Gemini, "embed", lambda *a: pytest.fail("Unexpected network request")
     )
     with pytest.raises(SystemExit):
         live_eval.main()
+
+
+def test_billing_message(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setattr(config, "KEY", "mock")
+
+    def denied(*args, **kwargs):
+        httpx.Response(
+            402,
+            request=httpx.Request("POST", "https://example.org/v1/embeddings"),
+            text="private",
+        ).raise_for_status()
+
+    monkeypatch.setattr(Gemini, "embed", denied)
+    app = AppTest.from_file("app.py").run()
+    app.session_state.library.docs = build().docs
+    app.run().chat_input[0].set_value("test").run()
+    assert not app.exception and not app.session_state.history
+    assert "HTTP 402" in app.error[0].value and "private" not in app.error[0].value
+    assert "Billing" in app.error[0].value
+
+
+def test_end_to_end(monkeypatch):
+    import live_eval, sys
+
+    monkeypatch.setattr(sys, "argv", ["live_eval.py", "--run-gemini"])
+    monkeypatch.setattr(config, "KEY", "mock")
+    calls = []
+
+    def post(self, url, json):
+        texts = [r["content"]["parts"][0]["text"] for r in json["requests"]]
+        calls.append(texts)
+        assert self.headers["x-goog-api-key"] == "mock"
+        vectors = [
+            (
+                {"values": [0, 1] + [0] * 766}
+                if "budget" in t
+                else {"values": [1, 0] + [0] * 766}
+            )
+            for t in texts
+        ]
+        return httpx.Response(
+            200, request=httpx.Request("POST", url), json={"embeddings": vectors}
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", post)
+    fake(monkeypatch, STOP.replace("June", "420 euros"))
+    live_eval.main()
+    assert calls[0][0].startswith("title: none | text: ") and calls[1][0].startswith(
+        "task: question answering | query: "
+    )

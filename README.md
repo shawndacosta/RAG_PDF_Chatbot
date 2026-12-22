@@ -4,7 +4,7 @@
 
 **Folio** lets you ask questions across PDFs and check the page behind each claim. It retrieves passages from your documents, sends them to Google Gemini and streams an answer with numbered citations.
 
-[See the eight live tests](EVALUATION.md#final-live-campaign) · [Review the architecture](#architecture)
+[See the eight live tests](docs/EVALUATION.md#final-live-campaign) · [Review the architecture](#architecture)
 
 ## 🚀 Run the Project
 
@@ -13,7 +13,7 @@ git clone https://github.com/shawndacosta/RAG_PDF_Chatbot.git
 cd RAG_PDF_Chatbot
 ```
 
-From the repository root with Python 3.13:
+Run all commands from the repository root with Python 3.13. The requirements file installs the folio package in editable mode. Repeat the installation when upgrading from the previous layout.
 
 ```powershell
 python -m venv .venv
@@ -75,7 +75,13 @@ flowchart LR
   H --> I[Citation checks and page excerpts]
 ```
 
-app.py manages the UI, config.py reads settings, documents.py extracts text, index.py ranks passages, provider.py implements the encoder and generator protocols via HTTPX, and rag.py prepares evidence and validates final output.
+| Path | Responsibility |
+|---|---|
+| [app.py](app.py) | Streamlit interface and session state |
+| [src/folio/](src/folio/) | Configuration, extraction, vector search, Gemini adapter and answer validation |
+| [tests/](tests/) | Offline tests and Streamlit checks |
+| [scripts/](scripts/) | Synthetic benchmark and optional live Gemini smoke test |
+| [docs/](docs/) | Technical evaluation and historical results |
 
 ### Models, privacy and configuration
 
@@ -114,16 +120,16 @@ Enable **Use last two exchanges for follow-ups** to refer to an earlier answer. 
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m pytest -q
-python benchmark.py
+python -m pytest -q tests
+python -m scripts.benchmark
 ```
 
-61 offline tests passed locally. The [evaluation report](EVALUATION.md) separates simulated results from live validation.
+61 offline tests passed locally. The [evaluation report](docs/EVALUATION.md) separates simulated results from live validation.
 
 **Optional real API test** after checking billing and setting the key:
 
 ```bash
-python live_eval.py --run-gemini
+python -m scripts.live_eval --run-gemini
 ```
 
 This sends two synthetic passages and one question. Expect 420 euros and a citation to page 2. Without the flag the script exits before network access. CI never enables it.

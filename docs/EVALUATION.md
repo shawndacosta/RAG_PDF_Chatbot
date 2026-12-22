@@ -151,7 +151,7 @@ Retrieved in order: [1] CSF p. 16, [2] CSF p. 12, [3] CSF p. 12. Retrieval took 
 
 ## Other verification and historical results
 
-The offline suite uses simulated responses. The optional `live_eval.py --run-gemini` smoke test covers one synthetic question. To repeat the NIST review, use the linked documents, settings, sequence and exact questions above. Responses can vary.
+The offline suite uses simulated responses. The optional `python -m scripts.live_eval --run-gemini` smoke test covers one synthetic question. To repeat the NIST review, use the linked documents, settings, sequence and exact questions above. Responses can vary.
 
 ## Offline results
 
@@ -159,7 +159,7 @@ Windows, Python 3.13.5. 61 pytest cases passed in 13.87 seconds. pip check repor
 
 The HTTP simulations cover request batching, separate question and document prefixes, malformed vectors, HTTP errors, interruptions, blocked prompts, truncated generation, hidden thought parts and successful streaming. The synthetic end-to-end test exercises PDF extraction through a cited answer with mocked HTTP responses. The fixed fixture vectors encode expected relationships by design and cannot measure semantic quality.
 
-## Reproduce with python benchmark.py
+## Reproduce with python -m scripts.benchmark
 
 The benchmark uses synthetic 768-dimensional float32 vectors, short one-passage pages and up to five PDFs. Build is a single timed run per size including parsing and simulated embeddings. Retrieval includes synthetic query generation and cosine ranking over 100 iterations. p95 uses nearest rank.
 

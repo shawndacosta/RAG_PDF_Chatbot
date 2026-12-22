@@ -1,11 +1,11 @@
 """Explicit opt-in Gemini end-to-end smoke test using only a synthetic PDF."""
 
 import argparse
-import config
-from benchmark import FILES
-from provider import Gemini
-from index import Library
-from rag import answer
+from folio import config
+from scripts.benchmark import FILES
+from folio.provider import Gemini
+from folio.index import Library
+from folio.rag import answer
 
 
 def main() -> None:

@@ -1,8 +1,8 @@
 import json
 import re
 from collections.abc import Callable
-from documents import Passage
-from provider import Generator
+from folio.documents import Passage
+from folio.provider import Generator
 
 UNKNOWN = "Insufficient information in these documents."
 CLARIFY = "Please specify the document or subject you mean."
@@ -118,7 +118,7 @@ Sinon conserve les codes UNKNOWN ou CLARIFY tels quels."""
     if result == "UNKNOWN":
         return fallback(question)
     if not supported(result, hits):
-        from config import UserError
+        from folio.config import UserError
 
         raise UserError(
             "Could not verify the citations or numbers. Try a more specific question."

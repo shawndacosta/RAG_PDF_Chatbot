@@ -3,7 +3,7 @@ from io import BytesIO
 import logging
 from collections.abc import Iterator
 from pypdf import PdfReader
-from config import MAX_BYTES, MAX_CHUNKS, UserError
+from folio.config import MAX_BYTES, MAX_CHUNKS, UserError
 
 logging.getLogger("pypdf").setLevel(logging.ERROR)
 

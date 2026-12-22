@@ -2,11 +2,11 @@ import logging
 import httpx
 from time import perf_counter
 import streamlit as st
-import config
-from index import Library
-from documents import Passage
-from provider import Gemini, quota_message
-from rag import answer, context
+from folio import config
+from folio.index import Library
+from folio.documents import Passage
+from folio.provider import Gemini, quota_message
+from folio.rag import answer, context
 
 st.set_page_config(page_title="Folio · PDF research", layout="centered")
 state = st.session_state

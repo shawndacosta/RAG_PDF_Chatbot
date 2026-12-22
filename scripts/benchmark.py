@@ -5,8 +5,8 @@ from statistics import median
 from time import perf_counter
 from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject, NameObject, DecodedStreamObject
-from index import Library
-from documents import extract, split
+from folio.index import Library
+from folio.documents import extract, split
 
 
 def pdf(*pages: str, password: str = "") -> bytes:

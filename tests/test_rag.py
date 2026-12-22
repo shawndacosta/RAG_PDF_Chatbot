@@ -1,12 +1,13 @@
+from pathlib import Path
 from unittest.mock import Mock
 import pytest
 import httpx
-import config
-from benchmark import pdf, build, CASES, FILES
-from documents import split, extract
-from index import Library
-from rag import UNKNOWN, answer
-from provider import Gemini
+from folio import config
+from scripts.benchmark import pdf, build, CASES, FILES
+from folio.documents import split, extract
+from folio.index import Library
+from folio.rag import UNKNOWN, answer
+from folio.provider import Gemini
 
 
 @pytest.mark.parametrize(
@@ -79,7 +80,7 @@ def test_missing_key(monkeypatch):
     from streamlit.testing.v1 import AppTest
 
     monkeypatch.setattr(config, "KEY", "")
-    app = AppTest.from_file("app.py").run()
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
     assert not app.exception and "GEMINI_API_KEY" in app.error[0].value
     assert not app.chat_input and not app.get("file_uploader")
 
@@ -109,7 +110,7 @@ def test_remote_ui(monkeypatch):
         Gemini, "embed", lambda self, texts, **kwargs: [[1, 0] for _ in texts]
     )
     monkeypatch.setattr(Gemini, "stream", lambda *args: iter(["June", " [1]"]))
-    app = AppTest.from_file("app.py").run()
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
     app.session_state.library.add("atlas.pdf", FILES["atlas.pdf"])
     app.run().chat_input[0].set_value("launch").run()
     assert not app.exception and app.session_state.history[-1][1] == "June [1]"

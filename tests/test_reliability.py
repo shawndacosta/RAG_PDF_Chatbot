@@ -1,13 +1,14 @@
+from pathlib import Path
 from contextlib import closing
 from unittest.mock import Mock
 import httpx
 import pytest
-import config
-from benchmark import pdf, build, Synthetic
-from documents import extract, Passage
-from index import Library
-from provider import Gemini
-from rag import answer, supported
+from folio import config
+from scripts.benchmark import pdf, build, Synthetic
+from folio.documents import extract, Passage
+from folio.index import Library
+from folio.provider import Gemini
+from folio.rag import answer, supported
 
 STOP = 'data: {"candidates":[{"content":{"parts":[{"text":"June [1]"}]},"finishReason":"STOP"}]}\n\n'
 
@@ -149,7 +150,7 @@ def test_history_on_failure(monkeypatch):
         raise httpx.ReadTimeout("private")
 
     monkeypatch.setattr(Gemini, "stream", fail)
-    app = AppTest.from_file("app.py").run()
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
     app.session_state.library.add("test.pdf", pdf("hello"))
     app.run().chat_input[0].set_value("test").run()
     assert not app.exception and not app.session_state.history
@@ -179,7 +180,7 @@ def test_table_and_columns():
 
 
 def test_live_requires_opt_in(monkeypatch):
-    import live_eval
+    from scripts import live_eval
     import sys
 
     monkeypatch.setattr(sys, "argv", ["live_eval.py"])
@@ -204,7 +205,7 @@ def test_billing_message(monkeypatch):
         ).raise_for_status()
 
     monkeypatch.setattr(Gemini, "embed", denied)
-    app = AppTest.from_file("app.py").run()
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
     app.session_state.library.docs = build().docs
     app.run().chat_input[0].set_value("test").run()
     assert not app.exception and not app.session_state.history
@@ -213,7 +214,8 @@ def test_billing_message(monkeypatch):
 
 
 def test_end_to_end(monkeypatch):
-    import live_eval, sys
+    import sys
+    from scripts import live_eval
 
     monkeypatch.setattr(sys, "argv", ["live_eval.py", "--run-gemini"])
     monkeypatch.setattr(config, "KEY", "mock")
@@ -245,7 +247,7 @@ def test_end_to_end(monkeypatch):
 
 @pytest.mark.parametrize("marker", ["UNKNOWN", "CLARIFY"])
 def test_failed_turn_not_reused(marker):
-    from rag import context
+    from folio.rag import context
 
     model = Mock()
     model.stream.return_value = [marker]
@@ -256,7 +258,7 @@ def test_failed_turn_not_reused(marker):
 
 
 def test_followup_context():
-    from rag import context
+    from folio.rag import context
 
     q = "Une fois ces deux profils établis, comment analyser leurs écarts ?"
     previous = "Quelle différence entre Current Profile et Target Profile ?"
@@ -291,7 +293,7 @@ def test_followup_context():
     ],
 )
 def test_quota(quota, delay, expected):
-    from provider import quota_message
+    from folio.provider import quota_message
 
     response = httpx.Response(
         429,
@@ -306,7 +308,7 @@ def test_quota(quota, delay, expected):
 
 
 def test_retry_header():
-    from provider import quota_message
+    from folio.provider import quota_message
 
     assert "20 s" in quota_message(
         httpx.Response(429, headers={"Retry-After": "20"}, text="private")
@@ -314,7 +316,7 @@ def test_retry_header():
 
 
 def test_profile_followup_prompt():
-    from rag import context
+    from folio.rag import context
 
     question = "Une fois ces deux profils établis, comment analyser leurs écarts et quel plan préparer ?"
     query, recent = context(
@@ -338,7 +340,7 @@ def test_profile_followup_prompt():
 
 
 def test_quota_stream_detail(monkeypatch):
-    from provider import quota_message
+    from folio.provider import quota_message
 
     response = httpx.Response(
         429,

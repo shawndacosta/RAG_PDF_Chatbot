@@ -6,7 +6,7 @@ import json
 import math
 import re
 import httpx
-import config
+from folio import config
 
 BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
 

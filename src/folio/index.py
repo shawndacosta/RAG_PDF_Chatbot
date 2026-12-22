@@ -1,9 +1,9 @@
 from dataclasses import dataclass
 from hashlib import sha256
 import numpy as np
-from config import MAX_CHUNKS, UserError
-from documents import extract, Passage
-from provider import Encoder
+from folio.config import MAX_CHUNKS, UserError
+from folio.documents import extract, Passage
+from folio.provider import Encoder
 
 
 def normalized(rows: list[list[float]], count: int) -> np.ndarray:

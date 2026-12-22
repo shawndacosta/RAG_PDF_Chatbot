@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).with_name(".env"), interpolate=False)
+load_dotenv(Path(__file__).resolve().parents[2] / ".env", interpolate=False)
 KEY = os.getenv("GEMINI_API_KEY", "").strip()
 CHAT = os.getenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
 EMBED = os.getenv("GEMINI_EMBED_MODEL", "gemini-embedding-2")
